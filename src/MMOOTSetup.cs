@@ -41,7 +41,7 @@ namespace MmootSetup
         public const string LatestReleaseApi = "https://api.github.com/repos/" + RepoOwner + "/" + RepoName + "/releases/latest";
         public const string TagsApi = "https://api.github.com/repos/" + RepoOwner + "/" + RepoName + "/tags";
         public const string IssuesUrl = RepoUrl + "/issues/new";
-        public const string InstallerVersion = "17a71";
+        public const string InstallerVersion = "17a72";
 
         [STAThread]
         private static int Main(string[] args)
@@ -999,6 +999,15 @@ namespace MmootSetup
     // files come from the player's own build folder.
     internal static class GamePackage
     {
+        private static bool SameFile(string a, string b)
+        {
+            FileInfo fa = new FileInfo(a), fb = new FileInfo(b);
+            if (fa.Length != fb.Length) return false;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            using (FileStream x = File.OpenRead(a)) using (FileStream y = File.OpenRead(b))
+                return Convert.ToBase64String(sha.ComputeHash(x)) == Convert.ToBase64String(sha.ComputeHash(y));
+        }
+
         public static bool Install(string source, string gameFolder, Action<string> append)
         {
             string unpacked = null;
@@ -1042,6 +1051,9 @@ namespace MmootSetup
                 if (File.Exists(play))
                 {
                     string backup = play + ".pre_fuse_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".bak";
+                    // 17a74: only the newest backup is kept (each is ~38 MB).
+                    foreach (string old in Directory.GetFiles(gameFolder, "Zelda64Recompiled-ootplay.exe.pre_fuse_*.bak"))
+                    { try { File.Delete(old); } catch { } }
                     File.Copy(play, backup, true);
                     append("previous game kept as " + Path.GetFileName(backup));
                 }
@@ -1063,15 +1075,17 @@ namespace MmootSetup
                     append("no Hyrule content image in that folder; if the game asks for one, copy the hyrule.z64 built on that " +
                            "PC into " + gameFolder + " as " + Path.GetFileName(destination));
                 }
-                else if (File.Exists(destination))
+                else if (File.Exists(destination) && SameFile(image, destination))
                 {
                     append("keeping the content image already installed (" +
                            new FileInfo(destination).Length.ToString("N0") + " bytes)");
                 }
                 else
                 {
+                    // 17a74: a new package's content image replaces the old one (it was kept forever before).
                     File.Copy(image, destination, true);
-                    append("installed content image from " + Path.GetFileName(image));
+                    append("installed content image from " + Path.GetFileName(image) + " (" +
+                           new FileInfo(destination).Length.ToString("N0") + " bytes)");
                 }
                 return true;
             }
@@ -1433,6 +1447,10 @@ namespace MmootSetup
         private readonly Button openRelease = new Button();
         private readonly TextBox gameDir = new TextBox();
         private Control[] belowControls = new Control[0];
+        private readonly Label bigStatus = new Label();
+        private readonly Button playButton = new Button();
+        private readonly ProgressBar progress = new ProgressBar();
+        private volatile bool installing;
         private UpdateInfo lastUpdate;
         private string lastUpdateHref;
 
@@ -1476,14 +1494,34 @@ namespace MmootSetup
             // else ROMs only. Folder choices live under More options.
             y = AddRomRow(body, y, "1.  Majora's Mask ROM (US)", mmPath, mmStatus, RomKind.MajorasMask);
             y = AddRomRow(body, y, "2.  Ocarina of Time ROM (US 1.0)", ootPath, ootStatus, RomKind.Ocarina);
+            y = AddFolderRow(body, y, "3.  Game package (MMOOT-game .zip)", gameDir, FindPackage(), true);
 
-            installButton.Text = "3.  Install";
+            installButton.Text = "4.  Install";
             installButton.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
             installButton.SetBounds(16, y, 688, 52);
             installButton.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             installButton.Click += delegate { InstallAuto(); };
             body.Controls.Add(installButton);
-            y += 62;
+            y += 58;
+            // 17a72 (user: "Nothing happens"): the result shows right here, big, not only in the log at the bottom.
+            bigStatus.SetBounds(16, y, 560, 44);
+            bigStatus.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
+            bigStatus.Text = "";
+            body.Controls.Add(bigStatus);
+            playButton.Text = "Play";
+            playButton.Font = new Font("Segoe UI", 12f, FontStyle.Bold);
+            playButton.SetBounds(584, y, 120, 40);
+            playButton.Enabled = File.Exists(Path.Combine(Program.DefaultInstallDir, "Zelda64Recompiled-ootplay.exe"));
+            playButton.Click += delegate { PlayGame(); };
+            body.Controls.Add(playButton);
+            y += 46;
+            // 17a73 (user: "can we get a progress bar?"): fills as each install step reports in.
+            progress.SetBounds(16, y, 688, 18);
+            progress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            progress.Minimum = 0; progress.Maximum = 100; progress.Value = 0;
+            progress.Visible = false;
+            body.Controls.Add(progress);
+            y += 26;
 
             CheckBox more = new CheckBox();
             more.Text = "More options";
@@ -1506,14 +1544,14 @@ namespace MmootSetup
             y += 28;
 
             Panel extra = new Panel();
-            extra.SetBounds(0, y, 720, 186);
+            extra.SetBounds(0, y, 720, 124);
             extra.Visible = false;
             body.Controls.Add(extra);
             int ey = 0;
             ey = AddFolderRow(extra, ey, "Install folder", installDir, Program.DefaultInstallDir, false);
-            ey = AddFolderRow(extra, ey, "Game package (.zip) from the PC that built the game - optional", gameDir, FindPackage(), true);
-            ey = AddFolderRow(extra, ey, "MMOOT source folder - optional, only to build the game on this PC", sourceDir,
-                              Builder.DetectSource(), false);
+            string src = Builder.DetectSource();
+            ey = AddFolderRow(extra, ey, "Source folder - optional, only to build the game on this PC (default: the install folder)",
+                              sourceDir, string.IsNullOrEmpty(src) ? Program.DefaultInstallDir : src, false);
 
             more.CheckedChanged += delegate
             {
@@ -1623,14 +1661,66 @@ namespace MmootSetup
             return "";
         }
 
-        // The one button: package -> Fuse, repository -> build here, otherwise ROMs only.
+        // The one button. Runs off the UI thread so the window never freezes; the big line says what is happening.
         private void InstallAuto()
         {
-            string pkg = gameDir.Text.Trim();
-            if (pkg.Length != 0 && File.Exists(pkg)) { Fuse(); return; }
-            string source = sourceDir.Text.Trim();
-            if (source.Length != 0 && Builder.Preflight(source).Length == 0) { BuildAll(); return; }
-            Install();
+            string mm = mmPath.Text.Trim(), oot = ootPath.Text.Trim(), dir = installDir.Text.Trim();
+            string pkg = gameDir.Text.Trim(), source = sourceDir.Text.Trim();
+            bool usePkg = pkg.Length != 0 && File.Exists(pkg);
+            bool build = !usePkg && source.Length != 0 && Builder.Preflight(source).Length == 0;
+            if (mm.Length == 0 || oot.Length == 0) { SetBig("Pick both ROMs first (steps 1 and 2).", false); return; }
+            if (!usePkg && !build) { SetBig("Pick the game package .zip (step 3).", false); return; }
+            installButton.Enabled = false; playButton.Enabled = false;
+            SetBig(build ? "Building the game on this PC... this takes several minutes." : "Installing... about a minute.", true);
+            progress.Visible = true; progress.Value = 0;
+            progress.Style = build ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
+            installing = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool ok;
+                try
+                {
+                    if (build) ok = BuilderFlow.Run(source, mm, oot, LogFromThread);
+                    else ok = Installer.Run(mm, oot, dir, LogFromThread) && GamePackage.Install(pkg, dir, LogFromThread);
+                }
+                catch (Exception error) { LogFromThread("install failed: " + error.Message); ok = false; }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        installing = false;
+                        installButton.Enabled = true;
+                        progress.Style = ProgressBarStyle.Continuous;
+                        progress.Value = ok ? 100 : 0;
+                        bool exe = File.Exists(Path.Combine(dir, "Zelda64Recompiled-ootplay.exe"));
+                        playButton.Enabled = exe;
+                        if (ok) SetBig("Installed! Press Play.", true);
+                        else SetBig("Install failed - the reason is in the log at the bottom.", false);
+                        log.SelectionStart = log.TextLength; log.ScrollToCaret();
+                    });
+                }
+                catch { }
+            });
+        }
+
+        // Each log line is one step done; the bar moves a share of what is left so it never sits at 100 early.
+        private void Bump()
+        {
+            if (!installing || progress.Style != ProgressBarStyle.Continuous) return;
+            progress.Value = Math.Min(95, progress.Value + Math.Max(2, (95 - progress.Value) / 5));
+        }
+
+        private void SetBig(string text, bool good)
+        {
+            bigStatus.Text = text;
+            bigStatus.ForeColor = good ? Color.FromArgb(150, 230, 150) : Color.FromArgb(250, 160, 150);
+        }
+
+        private void PlayGame()
+        {
+            string exe = Path.Combine(installDir.Text.Trim(), "Zelda64Recompiled-ootplay.exe");
+            try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) }); }
+            catch (Exception error) { SetBig("Could not start the game: " + error.Message, false); }
         }
 
         private int AddRomRow(Panel body, int y, string caption, TextBox box, Label status, RomKind kind)
@@ -1792,7 +1882,7 @@ namespace MmootSetup
         {
             try
             {
-                if (InvokeRequired) BeginInvoke((MethodInvoker)delegate { Append(line); });
+                if (InvokeRequired) BeginInvoke((MethodInvoker)delegate { Append(line); Bump(); });
                 else Append(line);
             }
             catch { }
