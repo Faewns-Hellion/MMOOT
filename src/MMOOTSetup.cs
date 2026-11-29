@@ -1,4 +1,4 @@
-// MMOOT installer (LoZ Masks of Time).
+﻿// MMOOT installer (LoZ Masks of Time).
 //
 // One window: pick the Majora's Mask ROM and the Ocarina of Time ROM from files you own, put them where the
 // game finds them, and check github.com/Faewns-Hellion/MMOOT for a newer release.
@@ -41,7 +41,7 @@ namespace MmootSetup
         public const string LatestReleaseApi = "https://api.github.com/repos/" + RepoOwner + "/" + RepoName + "/releases/latest";
         public const string TagsApi = "https://api.github.com/repos/" + RepoOwner + "/" + RepoName + "/tags";
         public const string IssuesUrl = RepoUrl + "/issues/new";
-        public const string InstallerVersion = "17a69";
+        public const string InstallerVersion = "17a71";
 
         [STAThread]
         private static int Main(string[] args)
@@ -1432,6 +1432,7 @@ namespace MmootSetup
         private readonly Button updateButton = new Button();
         private readonly Button openRelease = new Button();
         private readonly TextBox gameDir = new TextBox();
+        private Control[] belowControls = new Control[0];
         private UpdateInfo lastUpdate;
         private string lastUpdateHref;
 
@@ -1445,7 +1446,7 @@ namespace MmootSetup
             Font = new Font("Segoe UI", 9f);
             BackColor = Theme.Night;
             ForeColor = Color.FromArgb(232, 226, 210);
-            Height = 700;
+            Height = 600;
 
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
@@ -1464,108 +1465,36 @@ namespace MmootSetup
             y += 116;
 
             Label blurb = new Label();
-            blurb.Text = "Majora's Mask slowly eating and absorbing Hyrule. Pick the two Nintendo 64 ROMs from files you own;\n" +
-                         "nothing is bundled here. The repository is recompiled and the result is installed as the play binary.";
+            blurb.Text = "Pick your two Nintendo 64 ROMs (files you own - nothing is bundled), then press Install. That's it.";
             blurb.SetBounds(16, y, 700, 40);
             body.Controls.Add(blurb);
             y += 48;
 
-            Label sourceLabel = new Label();
-            sourceLabel.Text = "MMOOT source folder (this repository - it gets recompiled)";
-            sourceLabel.SetBounds(16, y, 500, 18);
-            body.Controls.Add(sourceLabel);
-            y += 20;
-            sourceDir.SetBounds(16, y, 590, 24);
-            string detectedSource = Builder.DetectSource();
-            sourceDir.Text = detectedSource;
-            body.Controls.Add(sourceDir);
-            Button browseSource = new Button();
-            browseSource.Text = "Browse...";
-            browseSource.SetBounds(614, y - 1, 90, 26);
-            browseSource.Click += delegate
-            {
-                using (FolderBrowserDialog dialog = new FolderBrowserDialog())
-                {
-                    dialog.SelectedPath = sourceDir.Text;
-                    if (dialog.ShowDialog(this) == DialogResult.OK) sourceDir.Text = dialog.SelectedPath;
-                }
-            };
-            body.Controls.Add(browseSource);
-            y += 38;
+            // 17a71 (user: "Fuse and Build and Configure buttons confuse me, make the launcher super simple select files
+            // press button to install"): two ROM boxes and one Install button. Install picks the route itself: a game
+            // package (.zip) next to the setup or picked under More options -> Fuse; else this repository -> build here;
+            // else ROMs only. Folder choices live under More options.
+            y = AddRomRow(body, y, "1.  Majora's Mask ROM (US)", mmPath, mmStatus, RomKind.MajorasMask);
+            y = AddRomRow(body, y, "2.  Ocarina of Time ROM (US 1.0)", ootPath, ootStatus, RomKind.Ocarina);
 
-            y = AddRomRow(body, y, "Majora's Mask ROM (US rev 1)", mmPath, mmStatus, RomKind.MajorasMask);
-            y = AddRomRow(body, y, "Ocarina of Time ROM (US 1.0)", ootPath, ootStatus, RomKind.Ocarina);
-
-            Label dirLabel = new Label();
-            dirLabel.Text = "Install folder";
-            dirLabel.SetBounds(16, y, 200, 18);
-            body.Controls.Add(dirLabel);
-            y += 20;
-            installDir.SetBounds(16, y, 590, 24);
-            installDir.Text = Program.DefaultInstallDir;
-            body.Controls.Add(installDir);
-            Button browseDir = new Button();
-            browseDir.Text = "Browse...";
-            browseDir.SetBounds(614, y - 1, 90, 26);
-            browseDir.Click += delegate
-            {
-                using (FolderBrowserDialog dialog = new FolderBrowserDialog())
-                {
-                    dialog.SelectedPath = installDir.Text;
-                    if (dialog.ShowDialog(this) == DialogResult.OK) installDir.Text = dialog.SelectedPath;
-                }
-            };
-            body.Controls.Add(browseDir);
-            y += 38;
-
-            Label gameLabel = new Label();
-            gameLabel.Text = "Game package from the PC that built the game (the .zip it packed; empty = build here)";
-            gameLabel.SetBounds(16, y, 700, 18);
-            body.Controls.Add(gameLabel);
-            y += 20;
-            gameDir.SetBounds(16, y, 590, 24);
-            body.Controls.Add(gameDir);
-            Button browseGame = new Button();
-            browseGame.Text = "Browse...";
-            browseGame.SetBounds(614, y - 1, 90, 26);
-            browseGame.Click += delegate
-            {
-                using (OpenFileDialog dialog = new OpenFileDialog())
-                {
-                    dialog.Title = "Pick the game package (MMOOT-game.zip) made on the PC that built the game";
-                    dialog.Filter = "MMOOT game package (*.zip)|*.zip|All files (*.*)|*.*";
-                    dialog.CheckFileExists = true;
-                    if (dialog.ShowDialog(this) == DialogResult.OK) gameDir.Text = dialog.FileName;
-                }
-            };
-            body.Controls.Add(browseGame);
-            y += 38;
-
-            installButton.Text = "Fuse (ROMs + game folder)";
-            installButton.SetBounds(16, y, 210, 32);
-            installButton.Click += delegate { Fuse(); };
+            installButton.Text = "3.  Install";
+            installButton.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
+            installButton.SetBounds(16, y, 688, 52);
+            installButton.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            installButton.Click += delegate { InstallAuto(); };
             body.Controls.Add(installButton);
+            y += 62;
 
-            Button buildButton = new Button();
-            buildButton.Text = "Build and configure";
-            buildButton.SetBounds(236, y, 160, 32);
-            buildButton.Click += delegate { BuildAll(); };
-            body.Controls.Add(buildButton);
-
-            Button romsOnly = new Button();
-            romsOnly.Text = "ROMs only";
-            romsOnly.SetBounds(406, y, 100, 32);
-            romsOnly.Click += delegate { Install(); };
-            body.Controls.Add(romsOnly);
-
+            CheckBox more = new CheckBox();
+            more.Text = "More options";
+            more.SetBounds(16, y, 140, 22);
+            body.Controls.Add(more);
             updateButton.Text = "Check for updates";
-            updateButton.SetBounds(516, y, 150, 32);
+            updateButton.SetBounds(404, y - 3, 150, 28);
             updateButton.Click += delegate { CheckUpdates(true); };
             body.Controls.Add(updateButton);
-            y += 38;
-
             openRelease.Text = "Open release page";
-            openRelease.SetBounds(16, y, 150, 32);
+            openRelease.SetBounds(560, y - 3, 144, 28);
             openRelease.Enabled = false;
             openRelease.Click += delegate
             {
@@ -1574,8 +1503,26 @@ namespace MmootSetup
                 catch (Exception error) { Append("cannot open browser: " + error.Message); }
             };
             body.Controls.Add(openRelease);
-            y += 42;
+            y += 28;
 
+            Panel extra = new Panel();
+            extra.SetBounds(0, y, 720, 186);
+            extra.Visible = false;
+            body.Controls.Add(extra);
+            int ey = 0;
+            ey = AddFolderRow(extra, ey, "Install folder", installDir, Program.DefaultInstallDir, false);
+            ey = AddFolderRow(extra, ey, "Game package (.zip) from the PC that built the game - optional", gameDir, FindPackage(), true);
+            ey = AddFolderRow(extra, ey, "MMOOT source folder - optional, only to build the game on this PC", sourceDir,
+                              Builder.DetectSource(), false);
+
+            more.CheckedChanged += delegate
+            {
+                int dy = more.Checked ? extra.Height : -extra.Height;
+                extra.Visible = more.Checked;
+                foreach (Control c in belowControls) c.Top += dy;
+            };
+            y += 6;
+            Tag = new object[] { more, extra };
             updateStatus.SetBounds(16, y, 700, 46);
             updateStatus.Text = "";
             body.Controls.Add(updateStatus);
@@ -1605,6 +1552,11 @@ namespace MmootSetup
             log.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             body.Controls.Add(log);
 
+            {
+                object[] t = (object[])Tag; Panel ex = (Panel)t[1]; List<Control> list = new List<Control>();
+                foreach (Control c in body.Controls) if (c.Top > ex.Top && c != ex) list.Add(c);
+                belowControls = list.ToArray();
+            }
             Theme.Apply(body);
             installButton.BackColor = Theme.Gold;
             installButton.ForeColor = Color.FromArgb(28, 20, 8);
@@ -1615,6 +1567,70 @@ namespace MmootSetup
                 PickUpExisting();
                 CheckUpdates(false);
             };
+        }
+
+        private int AddFolderRow(Panel parent, int y, string caption, TextBox box, string value, bool zip)
+        {
+            Label label = new Label();
+            label.Text = caption;
+            label.SetBounds(16, y, 690, 18);
+            parent.Controls.Add(label);
+            y += 20;
+            box.SetBounds(16, y, 590, 24);
+            box.Text = value ?? "";
+            parent.Controls.Add(box);
+            Button browse = new Button();
+            browse.Text = "Browse...";
+            browse.SetBounds(614, y - 1, 90, 26);
+            browse.Click += delegate
+            {
+                if (zip)
+                {
+                    using (OpenFileDialog dialog = new OpenFileDialog())
+                    {
+                        dialog.Filter = "MMOOT game package (*.zip)|*.zip|All files (*.*)|*.*";
+                        if (dialog.ShowDialog(this) == DialogResult.OK) box.Text = dialog.FileName;
+                    }
+                }
+                else
+                {
+                    using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+                    {
+                        dialog.SelectedPath = box.Text;
+                        if (dialog.ShowDialog(this) == DialogResult.OK) box.Text = dialog.SelectedPath;
+                    }
+                }
+            };
+            parent.Controls.Add(browse);
+            return y + 38;
+        }
+
+        // A game package sitting next to the setup (or in Downloads) is used without asking.
+        private static string FindPackage()
+        {
+            try
+            {
+                string[] dirs = { AppContext.BaseDirectory,
+                                  Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads") };
+                foreach (string d in dirs)
+                {
+                    if (!Directory.Exists(d)) continue;
+                    string[] hits = Directory.GetFiles(d, "MMOOT-game*.zip");
+                    if (hits.Length != 0) { Array.Sort(hits); return hits[hits.Length - 1]; }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        // The one button: package -> Fuse, repository -> build here, otherwise ROMs only.
+        private void InstallAuto()
+        {
+            string pkg = gameDir.Text.Trim();
+            if (pkg.Length != 0 && File.Exists(pkg)) { Fuse(); return; }
+            string source = sourceDir.Text.Trim();
+            if (source.Length != 0 && Builder.Preflight(source).Length == 0) { BuildAll(); return; }
+            Install();
         }
 
         private int AddRomRow(Panel body, int y, string caption, TextBox box, Label status, RomKind kind)
