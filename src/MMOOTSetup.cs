@@ -41,7 +41,7 @@ namespace MmootSetup
         public const string LatestReleaseApi = "https://api.github.com/repos/" + RepoOwner + "/" + RepoName + "/releases/latest";
         public const string TagsApi = "https://api.github.com/repos/" + RepoOwner + "/" + RepoName + "/tags";
         public const string IssuesUrl = RepoUrl + "/issues/new";
-        public const string InstallerVersion = "17a72";
+        public const string InstallerVersion = "17a76";
 
         [STAThread]
         private static int Main(string[] args)
@@ -1449,6 +1449,7 @@ namespace MmootSetup
         private Control[] belowControls = new Control[0];
         private readonly Label bigStatus = new Label();
         private readonly Button playButton = new Button();
+        private readonly Button shortcutButton = new Button();
         private readonly ProgressBar progress = new ProgressBar();
         private volatile bool installing;
         private UpdateInfo lastUpdate;
@@ -1504,7 +1505,7 @@ namespace MmootSetup
             body.Controls.Add(installButton);
             y += 58;
             // 17a72 (user: "Nothing happens"): the result shows right here, big, not only in the log at the bottom.
-            bigStatus.SetBounds(16, y, 560, 44);
+            bigStatus.SetBounds(16, y, 440, 44);
             bigStatus.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
             bigStatus.Text = "";
             body.Controls.Add(bigStatus);
@@ -1514,6 +1515,11 @@ namespace MmootSetup
             playButton.Enabled = File.Exists(Path.Combine(Program.DefaultInstallDir, "Zelda64Recompiled-ootplay.exe"));
             playButton.Click += delegate { PlayGame(); };
             body.Controls.Add(playButton);
+            // user 11-28: little button that puts a game shortcut on the desktop.
+            shortcutButton.Text = "Desktop shortcut";
+            shortcutButton.SetBounds(462, y + 6, 116, 28);
+            shortcutButton.Click += delegate { MakeShortcut(); };
+            body.Controls.Add(shortcutButton);
             y += 46;
             // 17a73 (user: "can we get a progress bar?"): fills as each install step reports in.
             progress.SetBounds(16, y, 688, 18);
@@ -1714,6 +1720,26 @@ namespace MmootSetup
         {
             bigStatus.Text = text;
             bigStatus.ForeColor = good ? Color.FromArgb(150, 230, 150) : Color.FromArgb(250, 160, 150);
+        }
+
+        private void MakeShortcut()
+        {
+            string exe = Path.Combine(installDir.Text.Trim(), "Zelda64Recompiled-ootplay.exe");
+            if (!File.Exists(exe)) { SetBig("Install the game first, then make the shortcut.", false); return; }
+            try
+            {
+                string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "LoZ Masks of Time.lnk");
+                Type t = Type.GetTypeFromProgID("WScript.Shell");
+                object sh = Activator.CreateInstance(t);
+                object sc = t.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
+                Type st = sc.GetType();
+                st.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { exe });
+                st.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { Path.GetDirectoryName(exe) });
+                st.InvokeMember("IconLocation", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { exe + ",0" });
+                st.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, sc, null);
+                SetBig("Shortcut added to your desktop.", true);
+            }
+            catch (Exception error) { SetBig("Could not make the shortcut: " + error.Message, false); }
         }
 
         private void PlayGame()
