@@ -41,7 +41,7 @@ namespace MmootSetup
         public const string LatestReleaseApi = "https://api.github.com/repos/" + RepoOwner + "/" + RepoName + "/releases/latest";
         public const string TagsApi = "https://api.github.com/repos/" + RepoOwner + "/" + RepoName + "/tags";
         public const string IssuesUrl = RepoUrl + "/issues/new";
-        public const string InstallerVersion = "17c05";
+        public const string InstallerVersion = "17c71";
 
         [STAThread]
         private static int Main(string[] args)
@@ -1353,82 +1353,240 @@ namespace MmootSetup
         }
     }
 
-    internal sealed class BannerPanel : Panel
+    // 17c58 (user: "the one for triforce is all fancy... ours is pretty basic"): one painted night-sky stage. The logo,
+    // the serif headline, the gold diamond bar and the step list are all drawn here; only the ROM boxes and buttons
+    // are real controls on top. Motes drift in Majora purple and Triforce gold.
+    internal sealed class StarStage : Panel
     {
-        public BannerPanel()
+        private struct Mote { public float X, Y, Vx, Vy, R, Phase; public bool Gold; }
+        private readonly List<Mote> motes = new List<Mote>();
+        private readonly List<PointF> stars = new List<PointF>();
+        private readonly Random rng = new Random(1153);
+        private readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
+        private Image logo;
+        private float t;
+        public string Kicker = "Ocarina of Time  •  Majora's Mask";
+        public string Headline = "Ready when you are";
+        public Color HeadlineAccent = Theme.Gold;
+        public bool Working;
+        public bool Marquee;
+        public int Percent;
+        public string[] Steps = new string[0];
+        public string[] StepNotes = new string[0];
+        public int StepAt = -1;
+        public bool Failed;
+        public int StageTop = 0;   // y where the headline sits; the controls go below StepsTop
+        public const int LogoH = 210;
+
+        public StarStage()
         {
             DoubleBuffered = true;
             ResizeRedraw = true;
+            BackColor = Theme.Night;
+            logo = LoadLogo();
+            for (int i = 0; i < 140; i++) stars.Add(new PointF((float)rng.NextDouble(), (float)rng.NextDouble()));
+            for (int i = 0; i < 46; i++) motes.Add(NewMote(true));
+            tick.Interval = 40;
+            tick.Tick += delegate { t += 0.04f; Step(); Invalidate(); };
+            tick.Start();
+        }
+
+        protected override void Dispose(bool disposing) { if (disposing) { tick.Dispose(); if (logo != null) logo.Dispose(); } base.Dispose(disposing); }
+
+        private static Image LoadLogo()
+        {
+            try
+            {
+                using (Stream s = typeof(StarStage).Assembly.GetManifestResourceStream("launcher-logo.png"))
+                    if (s != null) return Image.FromStream(new MemoryStream(ReadAll(s)));
+            }
+            catch { }
+            try
+            {
+                string near = Path.Combine(AppContext.BaseDirectory, "launcher-logo.png");
+                if (File.Exists(near)) return Image.FromFile(near);
+            }
+            catch { }
+            return null;
+        }
+
+        private static byte[] ReadAll(Stream s) { using (var m = new MemoryStream()) { s.CopyTo(m); return m.ToArray(); } }
+
+        private Mote NewMote(bool anywhere)
+        {
+            Mote m = new Mote();
+            m.X = (float)rng.NextDouble();
+            m.Y = anywhere ? (float)rng.NextDouble() : 1.02f;
+            m.Vx = ((float)rng.NextDouble() - 0.5f) * 0.0006f;
+            m.Vy = -(0.0004f + (float)rng.NextDouble() * 0.0012f);
+            m.R = 1.2f + (float)rng.NextDouble() * 2.6f;
+            m.Phase = (float)rng.NextDouble() * 6.28f;
+            m.Gold = rng.Next(3) != 0;
+            return m;
+        }
+
+        private void Step()
+        {
+            for (int i = 0; i < motes.Count; i++)
+            {
+                Mote m = motes[i];
+                m.X += m.Vx + (float)Math.Sin(t + m.Phase) * 0.0003f;
+                m.Y += m.Vy;
+                motes[i] = m.Y < -0.03f ? NewMote(false) : m;
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             Rectangle r = ClientRectangle;
-            using (var bg = new System.Drawing.Drawing2D.LinearGradientBrush(r, Color.FromArgb(24, 70, 44),
-                       Color.FromArgb(70, 28, 96), 0f))
-            {
-                var blend = new System.Drawing.Drawing2D.ColorBlend();
-                blend.Colors = new[] { Color.FromArgb(22, 72, 44), Color.FromArgb(30, 40, 52), Color.FromArgb(76, 28, 100) };
-                blend.Positions = new[] { 0f, 0.5f, 1f };
-                bg.InterpolationColors = blend;
+            using (var bg = new System.Drawing.Drawing2D.LinearGradientBrush(r, Color.FromArgb(10, 9, 20), Color.FromArgb(26, 14, 34), 90f))
                 g.FillRectangle(bg, r);
-            }
-            // Triforce (OoT)
-            float s = 46f, tx = 22f, ty = (r.Height - s * 0.866f) / 2f;
-            using (var gold = new SolidBrush(Theme.Gold))
+            // a soft glow behind the logo
+            using (var path = new System.Drawing.Drawing2D.GraphicsPath())
             {
-                DrawTri(g, gold, tx + s / 4f, ty, s / 2f);
-                DrawTri(g, gold, tx, ty + s * 0.433f, s / 2f);
-                DrawTri(g, gold, tx + s / 2f, ty + s * 0.433f, s / 2f);
-            }
-            // Clock face with the moon (MM)
-            float cx = r.Width - 58f, cy = r.Height / 2f, cr = 36f;
-            using (var ring = new Pen(Color.FromArgb(200, 214, 178, 88), 2f))
-            {
-                g.DrawEllipse(ring, cx - cr, cy - cr, cr * 2, cr * 2);
-                for (int i = 0; i < 12; i++)
+                RectangleF glow = new RectangleF(r.Width / 2f - 340, -60, 680, 420);
+                path.AddEllipse(glow);
+                using (var pg = new System.Drawing.Drawing2D.PathGradientBrush(path))
                 {
-                    double a = i * Math.PI / 6;
-                    g.DrawLine(ring, cx + (float)Math.Cos(a) * (cr - 6), cy + (float)Math.Sin(a) * (cr - 6),
-                               cx + (float)Math.Cos(a) * cr, cy + (float)Math.Sin(a) * cr);
+                    pg.CenterColor = Color.FromArgb(60, 120, 70, 160);
+                    pg.SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) };
+                    g.FillEllipse(pg, glow);
                 }
             }
-            using (var glow = new SolidBrush(Color.FromArgb(70, 255, 140, 60)))
-                g.FillEllipse(glow, cx - 26, cy - 26, 52, 52);
-            using (var moon = new SolidBrush(Color.FromArgb(232, 170, 96)))
-                g.FillEllipse(moon, cx - 20, cy - 20, 40, 40);
-            using (var eye = new SolidBrush(Color.FromArgb(120, 50, 30)))
+            for (int i = 0; i < stars.Count; i++)
             {
-                g.FillEllipse(eye, cx - 11, cy - 7, 7, 7);
-                g.FillEllipse(eye, cx + 4, cy - 7, 7, 7);
-                g.FillRectangle(eye, cx - 8, cy + 6, 16, 2);
+                float a = 0.35f + 0.35f * (float)Math.Sin(t * 1.3f + i * 1.7f);
+                using (var b = new SolidBrush(Color.FromArgb((int)(a * 255), 230, 226, 255)))
+                    g.FillRectangle(b, stars[i].X * r.Width, stars[i].Y * r.Height, 1.6f, 1.6f);
             }
-            // Title
-            using (var titleFont = new Font("Georgia", 22f, FontStyle.Bold))
-            using (var subFont = new Font("Segoe UI", 9.5f, FontStyle.Italic))
-            using (var shadow = new SolidBrush(Color.FromArgb(160, 0, 0, 0)))
-            using (var gold = new SolidBrush(Color.FromArgb(240, 206, 120)))
-            using (var sub = new SolidBrush(Color.FromArgb(220, 206, 236)))
+            foreach (Mote m in motes)
             {
-                string title = "The Legend of Zelda: Masks of Time";
-                SizeF ts = g.MeasureString(title, titleFont);
-                float x = (r.Width - ts.Width) / 2f, yy = 18f;
-                g.DrawString(title, titleFont, shadow, x + 2, yy + 2);
-                g.DrawString(title, titleFont, gold, x, yy);
-                string line = "Ocarina of Time  •  Majora's Mask";
-                SizeF ss = g.MeasureString(line, subFont);
-                g.DrawString(line, subFont, sub, (r.Width - ss.Width) / 2f, yy + ts.Height + 2);
+                float a = 0.45f + 0.4f * (float)Math.Sin(t * 2f + m.Phase);
+                Color c = m.Gold ? Color.FromArgb((int)(a * 255), 255, 214, 120) : Color.FromArgb((int)(a * 255), 200, 140, 255);
+                float mx = m.X * r.Width, my = m.Y * r.Height;
+                using (var halo = new SolidBrush(Color.FromArgb(c.A / 3, c)))
+                    g.FillEllipse(halo, mx - m.R * 2.5f, my - m.R * 2.5f, m.R * 5f, m.R * 5f);
+                using (var b = new SolidBrush(c)) g.FillEllipse(b, mx - m.R / 2, my - m.R / 2, m.R, m.R);
             }
-            using (var edge = new Pen(Theme.Gold, 1f))
-                g.DrawRectangle(edge, 0, 0, r.Width - 1, r.Height - 1);
+
+            float cx = r.Width / 2f;
+            float y0 = 18;
+            if (logo != null)
+            {
+                float h = LogoH, w = logo.Width * h / logo.Height;
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.DrawImage(logo, cx - w / 2f, y0, w, h);
+            }
+            else
+            {
+                using (var f = new Font("Georgia", 30f, FontStyle.Bold))
+                using (var b = new SolidBrush(Theme.Gold))
+                    DrawCentered(g, "Masks of Time", f, b, cx, y0 + 80);
+            }
+            float y = y0 + LogoH + 14;
+            StageTop = (int)y;
+
+            // kicker: small italic gold with rules either side
+            using (var kf = new Font("Georgia", 12f, FontStyle.Italic))
+            using (var kb = new SolidBrush(Color.FromArgb(226, 196, 120)))
+            using (var rule = new Pen(Color.FromArgb(120, 214, 178, 88), 1f))
+            {
+                SizeF ks = g.MeasureString(Kicker, kf);
+                g.DrawString(Kicker, kf, kb, cx - ks.Width / 2f, y);
+                float ry = y + ks.Height / 2f;
+                g.DrawLine(rule, cx - ks.Width / 2f - 70, ry, cx - ks.Width / 2f - 12, ry);
+                g.DrawLine(rule, cx + ks.Width / 2f + 12, ry, cx + ks.Width / 2f + 70, ry);
+                y += ks.Height + 2;
+            }
+            // headline: big serif, digits and the accent word in gold
+            using (var hf = new Font("Georgia", 30f, FontStyle.Regular))
+            {
+                SizeF hs = g.MeasureString(Headline, hf);
+                DrawAccented(g, Headline, hf, cx - hs.Width / 2f + 2, y + 2, true);
+                DrawAccented(g, Headline, hf, cx - hs.Width / 2f, y, false);
+                y += hs.Height + 10;
+            }
+            if (!Working) return;
+
+            // gold diamond bar
+            float bx = cx - 400, bw = 800, by = y + 8;
+            using (var track = new Pen(Color.FromArgb(70, 214, 178, 88), 3f)) g.DrawLine(track, bx, by, bx + bw, by);
+            float p = Marquee ? (float)(0.5 + 0.5 * Math.Sin(t * 1.2)) : Math.Max(0, Math.Min(100, Percent)) / 100f;
+            float fill = Marquee ? bx + bw * p : bx + bw * p;
+            if (!Marquee)
+                using (var lit = new Pen(Failed ? Color.FromArgb(220, 120, 100) : Theme.Gold, 4f)) g.DrawLine(lit, bx, by, fill, by);
+            using (var edge = new Pen(Theme.Gold, 1.4f)) { Diamond(g, null, edge, bx, by, 6); Diamond(g, null, edge, bx + bw, by, 6); }
+            float pulse = 9 + 2 * (float)Math.Sin(t * 4);
+            using (var halo = new SolidBrush(Color.FromArgb(70, 255, 220, 140))) g.FillEllipse(halo, fill - 18, by - 18, 36, 36);
+            using (var head = new SolidBrush(Color.FromArgb(255, 246, 220))) Diamond(g, head, null, fill, by, pulse);
+            y = by + 34;
+
+            // steps
+            using (var sf = new Font("Segoe UI Semibold", 11f))
+            using (var nf = new Font("Segoe UI", 10f))
+            {
+                for (int i = 0; i < Steps.Length; i++)
+                {
+                    float rowY = y + i * 44;
+                    bool done = i < StepAt, now = i == StepAt;
+                    if (now)
+                        using (var band = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(cx - 410, rowY - 4, 820, 40),
+                                   Color.FromArgb(70, 214, 178, 88), Color.FromArgb(0, 214, 178, 88), 0f))
+                            g.FillRectangle(band, cx - 410, rowY - 4, 820, 40);
+                    if (i + 1 < Steps.Length)
+                        using (var line = new Pen(Color.FromArgb(done ? 150 : 50, 120, 200, 140), 1.5f))
+                            g.DrawLine(line, cx - 392, rowY + 16, cx - 392, rowY + 60);
+                    Color mark = Failed && now ? Color.FromArgb(230, 120, 100) : done ? Color.FromArgb(110, 220, 130)
+                               : now ? Color.FromArgb(246, 214, 140) : Color.FromArgb(130, 130, 140);
+                    using (var mb = new SolidBrush(mark)) using (var mp = new Pen(mark, 1.4f))
+                        Diamond(g, done || now ? mb : null, done || now ? null : mp, cx - 392, rowY + 16, now ? 8 : 6);
+                    using (var tb = new SolidBrush(done || now ? Color.FromArgb(240, 232, 214) : Color.FromArgb(150, 146, 156)))
+                        g.DrawString(Steps[i], sf, tb, cx - 366, rowY + 4);
+                    string note = i < StepNotes.Length ? StepNotes[i] : null;
+                    if (!string.IsNullOrEmpty(note))
+                        using (var nb = new SolidBrush(now ? Color.FromArgb(246, 214, 140) : Color.FromArgb(170, 166, 176)))
+                        {
+                            SizeF ns = g.MeasureString(note, nf);
+                            g.DrawString(note, nf, nb, cx + 400 - ns.Width, rowY + 6);
+                        }
+                    if (i + 1 < Steps.Length)
+                        using (var sep = new Pen(Color.FromArgb(28, 255, 255, 255))) g.DrawLine(sep, cx - 370, rowY + 38, cx + 400, rowY + 38);
+                }
+            }
         }
 
-        private static void DrawTri(Graphics g, Brush b, float x, float y, float w)
+        private void DrawAccented(Graphics g, string text, Font f, float x, float y, bool shadow)
         {
-            float h = w * 0.866f;
-            g.FillPolygon(b, new[] { new PointF(x + w / 2f, y), new PointF(x + w, y + h), new PointF(x, y + h) });
+            // words with a digit, and the last word, are gold; the rest cream
+            string[] words = text.Split(' ');
+            using (var cream = new SolidBrush(shadow ? Color.FromArgb(150, 0, 0, 0) : Color.FromArgb(244, 236, 218)))
+            using (var gold = new SolidBrush(shadow ? Color.FromArgb(150, 0, 0, 0) : HeadlineAccent))
+            {
+                StringFormat sfm = StringFormat.GenericTypographic;
+                float space = g.MeasureString(" ", f, PointF.Empty, sfm).Width + f.Size * 0.28f;
+                for (int i = 0; i < words.Length; i++)
+                {
+                    bool accent = words[i].IndexOfAny("0123456789!".ToCharArray()) >= 0;
+                    g.DrawString(words[i], f, accent ? gold : cream, x, y + 4, sfm);
+                    x += g.MeasureString(words[i], f, PointF.Empty, sfm).Width + space;
+                }
+            }
+        }
+
+        private static void DrawCentered(Graphics g, string s, Font f, Brush b, float cx, float y)
+        {
+            SizeF z = g.MeasureString(s, f);
+            g.DrawString(s, f, b, cx - z.Width / 2f, y);
+        }
+
+        private static void Diamond(Graphics g, Brush fill, Pen edge, float x, float y, float r)
+        {
+            PointF[] d = { new PointF(x, y - r), new PointF(x + r, y), new PointF(x, y + r), new PointF(x - r, y) };
+            if (fill != null) g.FillPolygon(fill, d);
+            if (edge != null) g.DrawPolygon(edge, d);
         }
     }
 
@@ -1451,181 +1609,193 @@ namespace MmootSetup
         private readonly Button playButton = new Button();
         private readonly Button shortcutButton = new Button();
         private readonly ProgressBar progress = new ProgressBar();
+        private readonly StarStage stage = new StarStage();
+        private readonly Panel pickers = new Panel();
+        private readonly Panel details = new Panel();
         private volatile bool installing;
         private UpdateInfo lastUpdate;
         private string lastUpdateHref;
+        private DateTime started;
+
+        protected override CreateParams CreateParams
+        {
+            get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x02000000; return cp; } // WS_EX_COMPOSITED: no flicker
+        }
 
         public SetupForm()
         {
-            Text = "LoZ: Masks of Time - setup";
-            Width = 760;
-            Height = 620;
-            MinimumSize = new Size(680, 580);
+            Text = "LoZ Masks of Time - setup";
+            ClientSize = new Size(1000, 800);
+            MinimumSize = new Size(940, 780);
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new Font("Segoe UI", 9f);
+            Font = new Font("Segoe UI", 9.5f);
             BackColor = Theme.Night;
             ForeColor = Color.FromArgb(232, 226, 210);
-            Height = 600;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            Panel body = new Panel();
-            body.Dock = DockStyle.Fill;
-            body.AutoScroll = true;
-            body.Padding = new Padding(16);
-            body.BackColor = BackColor;
-            Controls.Add(body);
+            stage.Dock = DockStyle.Fill;
+            Controls.Add(stage);
+            stage.Headline = "Ready when you are";
 
-            // 17a01: banner in both games' colours: Kokiri green + Triforce gold (OoT) fading into Majora purple
-            // with the falling moon over a clock face (MM).
-            int y = 8;
-            Panel banner = new BannerPanel();
-            banner.SetBounds(16, y, 700, 104);
-            banner.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            body.Controls.Add(banner);
-            y += 116;
+            // ROM pickers: one card under the headline
+            int top = StarStage.LogoH + 18 + 14 + 92;
+            pickers.BackColor = Color.Transparent;
+            pickers.SetBounds(0, top, 1000, 330);
+            pickers.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            stage.Controls.Add(pickers);
+            int x0 = 150, y = 0;
+            y = AddRomRow(pickers, x0, y, "Majora's Mask ROM  (US)", mmPath, mmStatus, RomKind.MajorasMask);
+            y = AddRomRow(pickers, x0, y, "Ocarina of Time ROM  (US 1.0)", ootPath, ootStatus, RomKind.Ocarina);
+            y = AddFolderRow(pickers, x0, y, "Game package  (MMOOT-game .zip)", gameDir, FindPackage(), true);
+            y += 4;
 
-            Label blurb = new Label();
-            blurb.Text = "Pick your two Nintendo 64 ROMs (files you own - nothing is bundled), then press Install. That's it.";
-            blurb.SetBounds(16, y, 700, 40);
-            body.Controls.Add(blurb);
-            y += 48;
-
-            // 17a71 (user: "Fuse and Build and Configure buttons confuse me, make the launcher super simple select files
-            // press button to install"): two ROM boxes and one Install button. Install picks the route itself: a game
-            // package (.zip) next to the setup or picked under More options -> Fuse; else this repository -> build here;
-            // else ROMs only. Folder choices live under More options.
-            y = AddRomRow(body, y, "1.  Majora's Mask ROM (US)", mmPath, mmStatus, RomKind.MajorasMask);
-            y = AddRomRow(body, y, "2.  Ocarina of Time ROM (US 1.0)", ootPath, ootStatus, RomKind.Ocarina);
-            y = AddFolderRow(body, y, "3.  Game package (MMOOT-game .zip)", gameDir, FindPackage(), true);
-
-            installButton.Text = "4.  Install";
-            installButton.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
-            installButton.SetBounds(16, y, 688, 52);
-            installButton.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            installButton.Text = "Install";
+            installButton.Font = new Font("Georgia", 15f, FontStyle.Bold);
+            installButton.SetBounds(x0, y, 520, 50);
             installButton.Click += delegate { InstallAuto(); };
-            body.Controls.Add(installButton);
-            y += 58;
-            // 17a72 (user: "Nothing happens"): the result shows right here, big, not only in the log at the bottom.
-            bigStatus.SetBounds(16, y, 440, 44);
-            bigStatus.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
-            bigStatus.Text = "";
-            body.Controls.Add(bigStatus);
-            playButton.Text = "Play";
-            playButton.Font = new Font("Segoe UI", 12f, FontStyle.Bold);
-            playButton.SetBounds(584, y, 120, 40);
+            pickers.Controls.Add(installButton);
+            playButton.Text = "Play  ▶";
+            playButton.Font = new Font("Georgia", 15f, FontStyle.Bold);
+            playButton.SetBounds(x0 + 532, y, 168, 50);
             playButton.Enabled = File.Exists(Path.Combine(Program.DefaultInstallDir, "Zelda64Recompiled-ootplay.exe"));
             playButton.Click += delegate { PlayGame(); };
-            body.Controls.Add(playButton);
-            // user 11-28: little button that puts a game shortcut on the desktop.
-            shortcutButton.Text = "Desktop shortcut";
-            shortcutButton.SetBounds(462, y + 6, 116, 28);
-            shortcutButton.Click += delegate { MakeShortcut(); };
-            body.Controls.Add(shortcutButton);
-            y += 46;
-            // 17a73 (user: "can we get a progress bar?"): fills as each install step reports in.
-            progress.SetBounds(16, y, 688, 18);
-            progress.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            progress.Minimum = 0; progress.Maximum = 100; progress.Value = 0;
-            progress.Visible = false;
-            body.Controls.Add(progress);
-            y += 26;
+            pickers.Controls.Add(playButton);
+            y += 58;
+            bigStatus.SetBounds(x0, y, 700, 22);
+            bigStatus.BackColor = Color.Transparent;
+            bigStatus.TextAlign = ContentAlignment.MiddleCenter;
+            pickers.Controls.Add(bigStatus);
 
-            CheckBox more = new CheckBox();
-            more.Text = "More options";
-            more.SetBounds(16, y, 140, 22);
-            body.Controls.Add(more);
-            updateButton.Text = "Check for updates";
-            updateButton.SetBounds(404, y - 3, 150, 28);
+            progress.Minimum = 0; progress.Maximum = 100; progress.Value = 0; progress.Visible = false; // stage draws it
+
+            // More options (install / source folders) live in the details drawer with the log.
+            details.BackColor = Color.FromArgb(240, 14, 12, 22);
+            details.Visible = false;
+            details.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+            details.SetBounds(40, 300, 920, 440);
+            stage.Controls.Add(details);
+            int dy = 10;
+            dy = AddFolderRow(details, 14, dy, "Install folder", installDir, Program.DefaultInstallDir, false);
+            string src = Builder.DetectSource();
+            dy = AddFolderRow(details, 14, dy, "Source folder (optional: build the game on this PC)", sourceDir,
+                              string.IsNullOrEmpty(src) ? Program.DefaultInstallDir : src, false);
+            updateStatus.SetBounds(14, dy, 880, 36);
+            updateStatus.BackColor = Color.Transparent;
+            details.Controls.Add(updateStatus);
+            dy += 38;
+            updateButton.Text = "Check for updates"; updateButton.SetBounds(14, dy, 150, 28);
             updateButton.Click += delegate { CheckUpdates(true); };
-            body.Controls.Add(updateButton);
-            openRelease.Text = "Open release page";
-            openRelease.SetBounds(560, y - 3, 144, 28);
-            openRelease.Enabled = false;
+            details.Controls.Add(updateButton);
+            openRelease.Text = "Open release page"; openRelease.SetBounds(172, dy, 150, 28); openRelease.Enabled = false;
             openRelease.Click += delegate
             {
                 string href = lastUpdateHref ?? Program.RepoUrl;
                 try { Process.Start(new ProcessStartInfo(href) { UseShellExecute = true }); }
                 catch (Exception error) { Append("cannot open browser: " + error.Message); }
             };
-            body.Controls.Add(openRelease);
-            y += 28;
-
-            Panel extra = new Panel();
-            extra.SetBounds(0, y, 720, 124);
-            extra.Visible = false;
-            body.Controls.Add(extra);
-            int ey = 0;
-            ey = AddFolderRow(extra, ey, "Install folder", installDir, Program.DefaultInstallDir, false);
-            string src = Builder.DetectSource();
-            ey = AddFolderRow(extra, ey, "Source folder - optional, only to build the game on this PC (default: the install folder)",
-                              sourceDir, string.IsNullOrEmpty(src) ? Program.DefaultInstallDir : src, false);
-
-            more.CheckedChanged += delegate
-            {
-                int dy = more.Checked ? extra.Height : -extra.Height;
-                extra.Visible = more.Checked;
-                foreach (Control c in belowControls) c.Top += dy;
-            };
-            y += 6;
-            Tag = new object[] { more, extra };
-            updateStatus.SetBounds(16, y, 700, 46);
-            updateStatus.Text = "";
-            body.Controls.Add(updateStatus);
-            y += 50;
-
-            Label reportNote = new Label();
-            reportNote.Text = "Optional crash report - not data collection: nothing is recorded while you play, and nothing " +
-                              "is sent unless you send it.";
-            reportNote.ForeColor = Color.Gray;
-            reportNote.SetBounds(16, y, 700, 18);
-            body.Controls.Add(reportNote);
-            y += 20;
-
+            details.Controls.Add(openRelease);
+            shortcutButton.Text = "Desktop shortcut"; shortcutButton.SetBounds(330, dy, 140, 28);
+            shortcutButton.Click += delegate { MakeShortcut(); };
+            details.Controls.Add(shortcutButton);
             Button reportButton = new Button();
-            reportButton.Text = "Report a crash... (optional, no data collection)";
-            reportButton.SetBounds(16, y, 330, 28);
+            reportButton.Text = "Report a crash (nothing is sent unless you send it)"; reportButton.SetBounds(478, dy, 330, 28);
             reportButton.Click += delegate { ShowReportDialog(); };
-            body.Controls.Add(reportButton);
-            y += 34;
-
-            log.SetBounds(16, y, 700, 150);
-            log.Multiline = true;
-            log.ReadOnly = true;
-            log.ScrollBars = ScrollBars.Vertical;
-            log.BackColor = Color.FromArgb(18, 16, 22);
-            log.ForeColor = Color.Gainsboro;
+            details.Controls.Add(reportButton);
+            dy += 36;
+            log.SetBounds(14, dy, 890, 440 - dy - 12);
+            log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical;
+            log.BackColor = Color.FromArgb(10, 9, 16); log.ForeColor = Color.FromArgb(200, 196, 210);
+            log.Font = new Font("Consolas", 9f);
             log.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
-            body.Controls.Add(log);
+            details.Controls.Add(log);
 
+            // footer, like a quiet status strip
+            FlowLayoutPanel foot = new FlowLayoutPanel();
+            foot.BackColor = Color.Transparent;
+            foot.Dock = DockStyle.Bottom; foot.Height = 34; foot.Padding = new Padding(36, 8, 0, 0);
+            stage.Controls.Add(foot);
+            foot.Controls.Add(FootLink("Show details", delegate (object s, EventArgs e)
             {
-                object[] t = (object[])Tag; Panel ex = (Panel)t[1]; List<Control> list = new List<Control>();
-                foreach (Control c in body.Controls) if (c.Top > ex.Top && c != ex) list.Add(c);
-                belowControls = list.ToArray();
-            }
-            Theme.Apply(body);
+                details.Visible = !details.Visible; details.BringToFront();
+                ((LinkLabel)s).Text = details.Visible ? "Hide details" : "Show details";
+            }));
+            foot.Controls.Add(FootLink("Updates", delegate { CheckUpdates(true); details.Visible = true; details.BringToFront(); }));
+            foot.Controls.Add(FootLink("Desktop shortcut", delegate { MakeShortcut(); }));
+            Label ver = new Label();
+            ver.AutoSize = true; ver.ForeColor = Color.FromArgb(200, 178, 120); ver.BackColor = Color.Transparent;
+            ver.Font = new Font("Georgia", 9.5f, FontStyle.Italic);
+            ver.Text = "        Masks of Time " + (Program.InstalledVersion() ?? Program.InstallerVersion);
+            foot.Controls.Add(ver);
+
+            Theme.Apply(this);
             installButton.BackColor = Theme.Gold;
             installButton.ForeColor = Color.FromArgb(28, 20, 8);
+            installButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(236, 204, 120);
+            playButton.BackColor = Color.FromArgb(60, 36, 86);
             Append("Installer " + Program.InstallerVersion + ". Game folder: " + Program.DefaultInstallDir);
             Append("Updates come from " + Program.RepoUrl);
             Shown += delegate
             {
                 PickUpExisting();
                 CheckUpdates(false);
+                stage.Headline = playButton.Enabled ? "Ready to play" : "Pick your two ROMs";
+                stage.Kicker = playButton.Enabled ? "Installed  •  " + (Program.InstalledVersion() ?? "") : "Ocarina of Time  •  Majora's Mask";
             };
         }
 
-        private int AddFolderRow(Panel parent, int y, string caption, TextBox box, string value, bool zip)
+        private LinkLabel FootLink(string text, EventHandler click)
+        {
+            LinkLabel l = new LinkLabel();
+            l.Text = text; l.AutoSize = true; l.BackColor = Color.Transparent;
+            l.LinkColor = Color.FromArgb(226, 196, 120); l.ActiveLinkColor = Color.White; l.VisitedLinkColor = l.LinkColor;
+            l.LinkBehavior = LinkBehavior.HoverUnderline;
+            l.Click += click;
+            return l;
+        }
+
+        private static readonly string[] InstallSteps = { "Checking your ROMs", "Copying them into the game folder",
+            "Installing the game", "Adding Hyrule", "Ready to play" };
+        private static readonly string[] BuildSteps = { "Checking your ROMs", "Checking the build tools",
+            "Recompiling the game for PC", "Installing the game", "Ready to play" };
+
+        // The step list moves on the log lines each stage already writes.
+        private void StepFromLog(string line)
+        {
+            if (!installing) return;
+            string l = line.ToLowerInvariant();
+            int at = stage.StepAt;
+            if (stage.Steps == BuildSteps)
+            {
+                if (l.Contains("mmoot source") || l.Contains("missing:")) at = Math.Max(at, 1);
+                if (l.Contains("recompiling")) at = Math.Max(at, 2);
+                if (l.Contains("installed ") || l.Contains("done:")) at = Math.Max(at, 3);
+            }
+            else
+            {
+                if (l.StartsWith("copied") || l.StartsWith("already in place")) at = Math.Max(at, 1);
+                if (l.StartsWith("roms installed") || l.StartsWith("unpacked")) at = Math.Max(at, 2);
+                if (l.Contains("content image") || l.Contains("runtime dlls")) at = Math.Max(at, 3);
+            }
+            stage.StepAt = at;
+            TimeSpan el = DateTime.Now - started;
+            if (at >= 0 && at < stage.StepNotes.Length)
+                stage.StepNotes[at] = el.TotalMinutes >= 1 ? ((int)el.TotalMinutes) + " min" : ((int)el.TotalSeconds) + " s";
+        }
+        private int AddFolderRow(Panel parent, int x, int y, string caption, TextBox box, string value, bool zip)
         {
             Label label = new Label();
             label.Text = caption;
-            label.SetBounds(16, y, 690, 18);
+            label.BackColor = Color.Transparent;
+            label.ForeColor = Color.FromArgb(226, 196, 120);
+            label.SetBounds(x, y, 690, 18);
             parent.Controls.Add(label);
             y += 20;
-            box.SetBounds(16, y, 590, 24);
+            box.SetBounds(x, y, 600, 24);
             box.Text = value ?? "";
             parent.Controls.Add(box);
             Button browse = new Button();
             browse.Text = "Browse...";
-            browse.SetBounds(614, y - 1, 90, 26);
+            browse.SetBounds(x + 608, y - 1, 92, 26);
             browse.Click += delegate
             {
                 if (zip)
@@ -1646,7 +1816,7 @@ namespace MmootSetup
                 }
             };
             parent.Controls.Add(browse);
-            return y + 38;
+            return y + 34;
         }
 
         // A game package sitting next to the setup (or in Downloads) is used without asking.
@@ -1678,8 +1848,15 @@ namespace MmootSetup
             if (!usePkg && !build) { SetBig("Pick the game package .zip (step 3).", false); return; }
             installButton.Enabled = false; playButton.Enabled = false;
             SetBig(build ? "Building the game on this PC... this takes several minutes." : "Installing... about a minute.", true);
-            progress.Visible = true; progress.Value = 0;
+            progress.Visible = false; progress.Value = 0;
             progress.Style = build ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
+            started = DateTime.Now;
+            stage.Steps = build ? BuildSteps : InstallSteps;
+            stage.StepNotes = new string[stage.Steps.Length];
+            stage.StepAt = 0; stage.Failed = false; stage.Percent = 2; stage.Marquee = build; stage.Working = true;
+            stage.Kicker = build ? "Building on this PC" : "Installing Masks of Time";
+            stage.Headline = build ? "About 10 min left" : "About 1 min left";
+            pickers.Visible = false;
             installing = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -1698,10 +1875,16 @@ namespace MmootSetup
                         installButton.Enabled = true;
                         progress.Style = ProgressBarStyle.Continuous;
                         progress.Value = ok ? 100 : 0;
+                        stage.Marquee = false; stage.Percent = ok ? 100 : stage.Percent; stage.Failed = !ok;
+                        stage.StepAt = ok ? stage.Steps.Length : stage.StepAt;
+                        stage.Kicker = ok ? "Installed" : "Something went wrong";
+                        stage.Headline = ok ? "Ready to play!" : "Install stopped";
+                        pickers.Visible = true;
+                        if (!ok) { details.Visible = true; details.BringToFront(); }
                         bool exe = File.Exists(Path.Combine(dir, "Zelda64Recompiled-ootplay.exe"));
                         playButton.Enabled = exe;
                         if (ok) SetBig("Installed! Press Play.", true);
-                        else SetBig("Install failed - the reason is in the log at the bottom.", false);
+                        else SetBig("Install failed - the reason is in the details below.", false);
                         log.SelectionStart = log.TextLength; log.ScrollToCaret();
                     });
                 }
@@ -1714,6 +1897,7 @@ namespace MmootSetup
         {
             if (!installing || progress.Style != ProgressBarStyle.Continuous) return;
             progress.Value = Math.Min(95, progress.Value + Math.Max(2, (95 - progress.Value) / 5));
+            stage.Percent = progress.Value;
         }
 
         private void SetBig(string text, bool good)
@@ -1749,19 +1933,21 @@ namespace MmootSetup
             catch (Exception error) { SetBig("Could not start the game: " + error.Message, false); }
         }
 
-        private int AddRomRow(Panel body, int y, string caption, TextBox box, Label status, RomKind kind)
+        private int AddRomRow(Panel body, int x, int y, string caption, TextBox box, Label status, RomKind kind)
         {
             Label label = new Label();
             label.Text = caption;
-            label.SetBounds(16, y, 300, 18);
+            label.BackColor = Color.Transparent;
+            label.ForeColor = Color.FromArgb(226, 196, 120);
+            label.SetBounds(x, y, 400, 18);
             body.Controls.Add(label);
             y += 20;
 
-            box.SetBounds(16, y, 590, 24);
+            box.SetBounds(x, y, 600, 24);
             body.Controls.Add(box);
             Button browse = new Button();
             browse.Text = "Browse...";
-            browse.SetBounds(614, y - 1, 90, 26);
+            browse.SetBounds(x + 608, y - 1, 92, 26);
             browse.Click += delegate
             {
                 using (OpenFileDialog dialog = new OpenFileDialog())
@@ -1778,7 +1964,8 @@ namespace MmootSetup
             body.Controls.Add(browse);
             y += 26;
 
-            status.SetBounds(16, y, 700, 18);
+            status.SetBounds(x, y, 700, 18);
+            status.BackColor = Color.Transparent;
             status.ForeColor = Color.Gray;
             body.Controls.Add(status);
             y += 26;
@@ -1970,6 +2157,7 @@ namespace MmootSetup
 
         private void Append(string line)
         {
+            StepFromLog(line);
             log.AppendText("[" + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + "] " + line + Environment.NewLine);
         }
     }
